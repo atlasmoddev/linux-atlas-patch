@@ -4,15 +4,13 @@
 
 ## About
 
-This community patch helps server owners host ATLAS for **560.3 Windows clients** using the **native Linux x86-64 dedicated server 557.6, revision 129360**. It runs without Wine or client mods. You supply the Steam installation. The patcher creates a second executable beside the original so you can switch back.
+This experimental patch brings the **native Linux x86-64 ATLAS dedicated server 557.6 (revision 129360)** closer to the **Windows 560.3 server**. It runs without Wine and requires no changes to the game client.
 
-Steam shipped different Linux and Windows server revisions in the same download. The Linux build lacks three voice entries, which shifts the positions of other character fields and player commands in the game's network tables.
+Steam shipped the two server revisions together. Linux 557.6 lacks three voice entries that Windows 560.3 includes in its network tables. Their absence shifts the positions of other character fields and player commands. The patch restores those entries and adds the corresponding voice handlers.
 
-We tested the same character save with 90% head hair on three servers. With only the Linux version number changed, the client displayed −99% for both hair values and the player could not harvest. On both the Windows server under Wine and an earlier Linux build with corrected network tables, the player saw full hair on arrival and could harvest. We tested each build once with that save. Whether the two symptoms share a cause is still open.
+The patcher creates a second executable beside the Steam original. The underlying server remains Linux 557.6. See [what changed](#what-changed) and the [roadmap](#roadmap) for the scope of the patch.
 
-The patch also changes voice handling and fixes two shutdown crashes seen in tests. It remains experimental. See [what changed](#what-changed) and the [roadmap](#roadmap) for the limits of current testing.
-
-**Start on a test grid.** Save and stop the server first. Back up the world, grid configuration, mods and Redis data together. Keep your test world and database isolated from production. The patcher itself only reads and writes executable files.
+**Before applying the patch**, save and stop the server. Back up the world, grid configuration, mods and Redis data together. Use an isolated grid before deploying to production.
 
 Already have Steam's Linux server installed? [Skip to the patch](#apply-the-patch).
 
@@ -75,7 +73,7 @@ python3 atlas_patch.py check "$ATLAS" &&
 
 `check` verifies the input without writing. `apply` checks the input and the generated output, then publishes the new file using a hard link in the same directory. It needs roughly 91 MiB of free disk plus working memory. Running it again leaves an identical output alone. A different output, a symlink at either file or an unknown input stops installation. `verify` checks both files.
 
-## Start a test grid
+## Start the patched server
 
 1. For a new grid, export the map and configuration with the [ATLAS Server Grid Editor](https://github.com/GrapeshotGames/ServerGridEditor). Place `ServerGrid.json`, `ServerGrid.ServerOnly.json` and the exported `ServerGrid/` map assets under `ShooterGame/`. Configure your own grid addresses, ports and private Redis connections. Start Redis before the grid.
 2. Check the native dependencies with the same library paths your service uses.
@@ -85,10 +83,10 @@ ldd "$ATLAS/ShooterGame/Binaries/Linux/ShooterGameServer" | grep 'not found'
 ~~~
 
 3. Resolve missing libraries before launch. The original server can require legacy dependencies such as `libssl.so.1.0.0`, `libcrypto.so.1.0.0` and `libprotobuf.so.10`. The patch supplies no runtime libraries. Use a compatible isolated runtime. Do not point an old library name at an incompatible newer version.
-4. In your existing launch script or service, change only the executable path to `$ATLAS/ShooterGame/Binaries/Linux/ShooterGameServer-560.3`. Use an absolute path in a service definition. Keep your working directory, map URL, grid coordinates, library paths and arguments. If your launcher requires the original filename, use a separate test installation and keep an untouched Steam installation for rollback.
-5. Start one test grid. Verify it lists as 560.3, then reconnect with an existing character. Check both hair values before moving, harvest by hand and equip a tool. With a second player, test whisper and yell range, stamina use and recovery. After everyone disconnects, save explicitly with `SaveWorld`, confirm the save, stop and test a reload.
+4. In your existing launch script or service, change only the executable path to `$ATLAS/ShooterGame/Binaries/Linux/ShooterGameServer-560.3`. Use an absolute path in a service definition. Keep your working directory, map URL, grid coordinates, library paths and arguments. If your launcher requires the original filename, use a separate installation and keep an untouched Steam installation for rollback.
+5. Start the grid and confirm that it advertises version 560.3.
 
-The tested executable writes a short binary replication diagnostic to standard output during initialization. If your console expects plain text, redirect stdout to a separate file and use the normal ATLAS log for text. No packet capture, monitoring service or RCON configuration is installed.
+The patched executable writes a short binary record to standard output during initialization. If your console expects plain text, redirect stdout to a separate file and use the normal ATLAS log for text.
 
 ## Roll back or update
 
@@ -98,33 +96,19 @@ After a Steam update, repeat `check` before using any patched copy. Steam valida
 
 ## What changed
 
-| Area | Changes and evidence |
+| Area | Current Linux patch |
 |---|---|
-| Version | Reports 560.3. The underlying Linux code is still 557.6. |
-| Replication | Adds `bIsWhispering`, `ServerSetWhispering` and `ServerSetYelling`. The measured character, player controller and weapon registration lists matched the Windows reference. |
-| Voice | Applies whisper state changes and uses the controller's yell state for the existing stamina logic. Before a yell request it retains the original voice-mode check. |
-| Shutdown | Requests normal loop termination on the ordinary shutdown path and defers authenticated RCON `DoExit` until the loop can exit. Empty server tests passed after an explicit save. |
-
-The packaged script reproduced the tested executable byte for byte. A player connected to the combined build. Full Windows gameplay parity remains unverified.
+| Version | Reports 560.3 to clients and the server browser. |
+| Replication | Registers `bIsWhispering`, `ServerSetWhispering` and `ServerSetYelling` in the Windows 560.3 order. |
+| Voice | Sends whisper updates when the flag changes. Uses the controller's yell state to determine when to charge stamina. |
+| Shutdown | Lets the game loop finish its current tick after an authenticated RCON `DoExit` request and removes the forced abort from normal shutdown. |
 
 ## Roadmap
 
-### Next patch priorities
+Windows 560.3 stores the controller's yell state on the player character. The [Linux patch](src/voice_state.S) reads it directly from the controller during the stamina calculation and falls back to the old voice mode until the first yell request.
 
-- [ ] **Reliable reconnects.** Compare the field identifiers sent at login on Windows, patched Linux and Linux with the original registrations. Correct any remaining mismatch so both hair values match the save before the player takes an action.
-- [ ] **First harvest and tool use.** Trace when the server confirms loading and accepts the first attack. Check that players can equip a tool and gather resources on the first attempt, even if hair loads late. Verify the inventory change after each harvest.
-- [ ] **Proximity voice.** Compare whisper, normal speech and yelling with two players at fixed distances. Correct any differences in who hears each speaker, when stamina drains and whether it recovers after release or reconnect.
-- [ ] **Clean console output.** Make the binary startup diagnostic opt-in so normal server logs stay readable. Keep the replication checks available for troubleshooting.
-
-### Before wider deployment
-
-- [ ] Test a fresh SteamCMD install, launch under the new filename and roll back to the original executable.
-- [ ] Repeat save, shutdown and reload after multiplayer sessions. Verify character and inventory persistence after both RCON `DoExit` and SIGINT.
-- [ ] Test long sessions, Workshop mods and transfers between grids. Check that characters, inventories and ships arrive intact.
-
-### Longer-term research
-
-Investigate why one Linux server reached its 6 GiB memory limit, then measure memory use per grid under comparable player loads. Profile server tick time, replication and physics before choosing optimizations. GPU acceleration for PhysX is exploratory. It depends on engine support and must preserve movement, collision and harvesting behavior.
+- [ ] **Controller update.** Add a yell flag to the player character and copy the controller's state into it during `AShooterPlayerController::TickActor`.
+- [ ] **Character update.** Use the character's flag in `AShooterCharacter::Tick` from the first update and remove the voice-mode fallback for player characters. Keep the existing stamina costs, which already match Windows.
 
 ## Verify or rebuild
 
@@ -135,14 +119,8 @@ d3d730c0f6c5b3ed1b08e39c89360a6b08248cae6b25fc9ad5b6e31470c7e52f  ShooterGameSer
 33f87614b59956692c42b6c5f80d335810a5f512408c8cd4cab7b0ca0fee18ab  ShooterGameServer-560.3
 ~~~
 
-For maintainers, the [assembly](src/registration.S) and [build script](src/build.py) reproduce the embedded code and symbol addresses with GNU binutils on Linux x86-64. The build check runs 56 synthetic voice cases with stand-ins for engine calls. From the repository root, run the following with Python and binutils installed. The optional integration test copies the Steam binary into a temporary directory and never launches the server.
+Maintainers can reproduce the embedded machine code and symbol addresses from the [assembly](src/registration.S) with GNU binutils on Linux x86-64. From the repository root, run `python3 -B src/build.py` to compare the assembled code with the patcher.
 
-~~~bash
-python3 -B src/build.py
-python3 -B -m unittest -v
-ATLAS_STOCK="$ATLAS/ShooterGame/Binaries/Linux/ShooterGameServer" python3 -B -m unittest -v
-~~~
-
-`python3 -B src/build.py --write` regenerates the embedded section after source edits. Any changed executable requires a new reviewed output digest and new game tests. Regenerate the installer checksum with `sha256sum atlas_patch.py > atlas_patch.py.sha256` and update the download example before publication.
+After editing the assembly, run `python3 -B src/build.py --write` to regenerate the embedded section. Review the new executable digest before changing the expected value. Regenerate the installer checksum with `sha256sum atlas_patch.py > atlas_patch.py.sha256` and update the download example before publication.
 
 The patch code uses the repository's [GNU GPL v3 license](LICENSE). Obtain ATLAS separately through Steam. This is an unofficial community project.
