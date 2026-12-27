@@ -105,12 +105,19 @@ After a Steam update, repeat `check` before using any patched copy. Steam valida
 | Stamina | Reads the character's yell flag from the first tick. The existing code charges 10 stamina when the start cost is due and 2 per second while yelling. Losing the controller clears the flag and resets the start cost. |
 | Shutdown | Lets the game loop finish its current tick after an authenticated RCON `DoExit` request and removes the forced abort from normal shutdown. |
 
+**Known limitations**
+
+- **Yell stamina** can stay unchanged even when extended-range speech reaches the server. The stamina code depends on the controller receiving `ServerSetYelling`. The voice range flag alone does not trigger it.
+- **Shutdown** can still end with `SIGSEGV` after a Steam-enabled server acknowledges `DoExit`. Confirm that the world saved and check the process exit status separately.
+
 ## Roadmap
 
 - [x] Copy the controller's yell state to the character during [`AShooterPlayerController::TickActor`](src/voice_state.S).
 - [x] Use that flag in [`AShooterCharacter::Tick`](atlas_patch.py) and remove the old voice-mode fallback.
 
 ## Verify or rebuild
+
+The [assembly guide](src/README.md) explains each source file, follows a voice request through the server and shows how to run the offline tests.
 
 The supported input came from Steam build `11353410`, content depot `1006031`, manifest `5719442813699473730`. The patcher checks these SHA-256 digests even when Python optimizations are enabled.
 
