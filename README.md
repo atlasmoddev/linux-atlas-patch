@@ -2,7 +2,15 @@
 
 [Download the patcher](https://raw.githubusercontent.com/atlasmoddev/linux-atlas-patch/refs/heads/patch/linux-560.3/atlas_patch.py) · [SHA-256](atlas_patch.py.sha256) · [Download source ZIP](https://github.com/atlasmoddev/linux-atlas-patch/archive/refs/heads/patch/linux-560.3.zip)
 
-This experimental patch targets the **native Linux x86-64 ATLAS dedicated server 557.6, revision 129360**. It addresses specific differences with Windows 560.3 and fixes two shutdown crashes observed on Linux. It creates a separate executable next to the Steam original. It does not include the game, require Wine, install a mod or change the client.
+## About
+
+This community patch helps server owners host ATLAS for **560.3 Windows clients** using the **native Linux x86-64 dedicated server 557.6, revision 129360**. It runs without Wine or client mods. You supply the Steam installation. The patcher creates a second executable beside the original so you can switch back.
+
+Steam shipped different Linux and Windows server revisions in the same download. The Linux build lacks three voice entries, which shifts the positions of other character fields and player commands in the game's network tables.
+
+We tested the same character save with 90% head hair on three servers. With only the Linux version number changed, the client displayed −99% for both hair values and the player could not harvest. On both the Windows server under Wine and an earlier Linux build with corrected network tables, the player saw full hair on arrival and could harvest. We tested each build once with that save. Whether the two symptoms share a cause is still open.
+
+The patch also changes voice handling and fixes two shutdown crashes seen in tests. It remains experimental. See [what changed](#what-changed) and the [roadmap](#roadmap) for the limits of current testing.
 
 **Start on a test grid.** Save and stop the server first. Back up the world, grid configuration, mods and Redis data together. Keep your test world and database isolated from production. The patcher itself only reads and writes executable files.
 
@@ -97,7 +105,26 @@ After a Steam update, repeat `check` before using any patched copy. Steam valida
 | Voice | Applies whisper state changes and uses the controller's yell state for the existing stamina logic. Before a yell request it retains the original voice-mode check. |
 | Shutdown | Requests normal loop termination on the ordinary shutdown path and defers authenticated RCON `DoExit` until the loop can exit. Empty server tests passed after an explicit save. |
 
-The packaged script reproduced the tested executable byte for byte. A player connected to the combined build. An earlier build with the corrected registrations displayed a saved character's full hair and allowed harvesting in a controlled test. Multiplayer voice range, long sessions, mod compatibility and grid transfers still need testing. Full Windows gameplay parity remains unverified.
+The packaged script reproduced the tested executable byte for byte. A player connected to the combined build. Full Windows gameplay parity remains unverified.
+
+## Roadmap
+
+### Next patch priorities
+
+- [ ] **Reliable reconnects.** Compare the field identifiers sent at login on Windows, patched Linux and Linux with the original registrations. Correct any remaining mismatch so both hair values match the save before the player takes an action.
+- [ ] **First harvest and tool use.** Trace when the server confirms loading and accepts the first attack. Check that players can equip a tool and gather resources on the first attempt, even if hair loads late. Verify the inventory change after each harvest.
+- [ ] **Proximity voice.** Compare whisper, normal speech and yelling with two players at fixed distances. Correct any differences in who hears each speaker, when stamina drains and whether it recovers after release or reconnect.
+- [ ] **Clean console output.** Make the binary startup diagnostic opt-in so normal server logs stay readable. Keep the replication checks available for troubleshooting.
+
+### Before wider deployment
+
+- [ ] Test a fresh SteamCMD install, launch under the new filename and roll back to the original executable.
+- [ ] Repeat save, shutdown and reload after multiplayer sessions. Verify character and inventory persistence after both RCON `DoExit` and SIGINT.
+- [ ] Test long sessions, Workshop mods and transfers between grids. Check that characters, inventories and ships arrive intact.
+
+### Longer-term research
+
+Investigate why one Linux server reached its 6 GiB memory limit, then measure memory use per grid under comparable player loads. Profile server tick time, replication and physics before choosing optimizations. GPU acceleration for PhysX is exploratory. It depends on engine support and must preserve movement, collision and harvesting behavior.
 
 ## Verify or rebuild
 
