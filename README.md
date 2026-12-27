@@ -8,7 +8,7 @@ This experimental patch brings the **native Linux x86-64 ATLAS dedicated server 
 
 Steam shipped the two server revisions together. Linux 557.6 lacks three voice entries that Windows 560.3 includes in its network tables. Their absence shifts the positions of other character fields and player commands. The patch restores those entries and adds the corresponding voice handlers.
 
-The patcher creates a second executable beside the Steam original. The underlying server remains Linux 557.6. See [what changed](#what-changed) and the [roadmap](#roadmap) for the scope of the patch.
+The patcher creates a second executable beside the Steam original. The underlying server remains Linux 557.6. Review [what changed](#what-changed), [known issues](#known-issues) and the [roadmap](#roadmap) before upgrading.
 
 **Before applying the patch**, save and stop the server. Back up the world, grid configuration, mods and Redis data together. Use an isolated grid before deploying to production.
 
@@ -90,7 +90,9 @@ The patched executable writes a short binary record to standard output during in
 
 ## Roll back or update
 
-Stop the patched process after saving. Point the launcher back to `ShooterGameServer` and start the original server. Switching executables does not undo changes to saves or Redis. Restore the matched backup if necessary.
+**Upgrade from an earlier patch.** Older builds could crash when dispatching a voice request. Save and stop the server, then move the previous `ShooterGameServer-560.3` to a separate backup location. [Download and apply the current patch](#apply-the-patch) to the original Steam executable. The patcher refuses to overwrite a different build. Run `verify` before restarting. Both builds advertise 560.3, so the server browser cannot confirm the upgrade.
+
+**Roll back to the Steam original.** Stop the patched process after saving. Point the launcher back to `ShooterGameServer` and start the original server. Switching executables does not undo changes to saves or Redis. Restore the matched backup if necessary.
 
 After a Steam update, repeat `check` before using any patched copy. Steam validation can restore stock files while leaving the separately named executable behind. If the stock digest changes, stop using this patch. If the destination already contains a different file, keep it separately and investigate before retrying.
 
@@ -102,18 +104,27 @@ After a Steam update, repeat `check` before using any patched copy. Steam valida
 | Replication | Registers `bIsWhispering`, `ServerSetWhispering` and `ServerSetYelling` in the Windows 560.3 order. |
 | Native handlers | Aligns both voice functions so the Linux engine calls them directly. An odd function address would select a virtual method instead. |
 | Voice | Sends whisper updates when the flag changes. On each server update, the player controller copies its yell state to the living character. |
-| Stamina | Reads the character's yell flag from the first tick. The existing code charges 10 stamina when the start cost is due and 2 per second while yelling. Losing the controller clears the flag and resets the start cost. |
+| Stamina | When the yell flag is set, the existing code charges 10 stamina if the start cost is due and 2 per second while active. Losing the controller clears the flag and resets the start cost. |
 | Shutdown | Lets the game loop finish its current tick after an authenticated RCON `DoExit` request and removes the forced abort from normal shutdown. |
 
-**Known limitations**
+## Known Issues
 
-- **Yell stamina** can stay unchanged even when extended-range speech reaches the server. The stamina code depends on the controller receiving `ServerSetYelling`. The voice range flag alone does not trigger it.
-- **Shutdown** can still end with `SIGSEGV` after a Steam-enabled server acknowledges `DoExit`. Confirm that the world saved and check the process exit status separately.
+### Yelling may cost no stamina
+
+The server can receive extended-range speech while the character's yell flag stays off. In this state, neither the initial 10 stamina nor the ongoing 2 per second is charged. The voice channel and the `ServerSetYelling` request follow separate paths. We observed extended-range speech without a matching request reaching the handler. The cause is still open.
+
+### Steam-enabled servers can crash during shutdown
+
+The game can exit with `SIGSEGV` (signal 11) after acknowledging an authenticated RCON `DoExit`. The crash has occurred after players disconnected and the world saved successfully. An RCON reply alone does not confirm a clean exit.
+
+Before stopping the server, run `SaveWorld` and confirm the world file was updated. After `DoExit`, check the process exit status and server logs. Keep a matched backup of the world and Redis data.
 
 ## Roadmap
 
 - [x] Copy the controller's yell state to the character during [`AShooterPlayerController::TickActor`](src/voice_state.S).
 - [x] Use that flag in [`AShooterCharacter::Tick`](atlas_patch.py) and remove the old voice-mode fallback.
+- [ ] Resolve the [missing yell state](#yelling-may-cost-no-stamina) and match Windows stamina behavior when yelling starts, stops and resumes.
+- [ ] Fix the [shutdown crash](#steam-enabled-servers-can-crash-during-shutdown) so Steam-enabled servers exit cleanly after `DoExit`.
 
 ## Verify or rebuild
 
