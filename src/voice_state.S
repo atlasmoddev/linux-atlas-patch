@@ -1,8 +1,12 @@
 # Server voice state for the two registered RPCs.
 # Self and the operation survive both engine argument readers.
+# UFunction dispatch treats bit 0 of a member pointer as a virtual-method tag.
+# Both native entry points must be even, independently of the preceding code.
+.balign 2,0x90
 whisper_arg:
     xor eax,eax
     jmp voice_read
+.balign 2,0x90
 yell_arg:
     mov eax,1
 voice_read:

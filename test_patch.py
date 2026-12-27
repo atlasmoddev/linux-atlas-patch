@@ -19,7 +19,7 @@ class ReleaseTests(unittest.TestCase):
     def test_recipe(self):
         rows = sorted(app.edits())
         self.assertEqual(len(rows), 20)
-        self.assertEqual(len(app.SECTION), 1727)
+        self.assertEqual(len(app.SECTION), 1731)
         self.assertEqual(sum(len(data) for _, data in rows), 1911)
         prev = app.BASE
         for site, data in rows:
@@ -31,6 +31,10 @@ class ReleaseTests(unittest.TestCase):
         path = Path(app.__file__)
         sha = hashlib.sha256(path.read_bytes()).hexdigest()
         self.assertEqual(path.with_suffix(".py.sha256").read_text().strip(), sha + "  atlas_patch.py")
+
+    def test_native_member_encoding(self):
+        for name in ("whisper_arg", "yell_arg"):
+            self.assertEqual(app.SYMBOLS[name] & 1, 0)
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux filesystem semantics")
@@ -146,10 +150,14 @@ class InstallTests(unittest.TestCase):
         self.out.rename(self.root / "verified.bin")
         src = Path(__file__).resolve().parent / "src" / "tick_fixture.S"
         sections = dict(dispatch=0x1190E91, handlers=app.START, resolver=0x20C0B20,
-                        tick=0xF6E6C9, amount=0x4530CE4, rate=0x4546C48, objects=0x61B9C50)
+                        tick=0xF6E6C9, amount=0x4530CE4, rate=0x4546C48, objects=0x61B9C50,
+                        registrar=0x202AFC0, invoke=0x2035796, reader=0x20A8710,
+                        make_name=0x1FF4CC0, multicast=0x28EF840)
         addresses = [f"--section-start=.{key}={value:#x}" for key, value in sections.items()]
         for cmd in (["as", "--64", "-o", "ticks.o", src],
-                    ["ld", *addresses, "-o", "ticks", "ticks.o"], ["./ticks"]):
+                    ["ld", *addresses, *(f"--defsym={k}={v:#x}" for k,v in app.SYMBOLS.items()
+                                         if k.endswith(("_arg", "_native"))),
+                     "-o", "ticks", "ticks.o"], ["./ticks"]):
             subprocess.run(cmd, cwd=self.root, check=True, timeout=15)
 
 

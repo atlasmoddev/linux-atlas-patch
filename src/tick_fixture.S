@@ -14,6 +14,31 @@ done_tick:
     ret
 .section .handlers,"ax"
     slice 0x1abe688,0x1abed9a
+
+# Capture the actual member pointers from the two registration functions.
+# The registrar, frame reader and multicast are local test doubles.
+.section .registrar,"ax"
+    mov [rdi+0xb8],rdx
+    mov [rdi+0xc0],rcx
+    ret
+.section .invoke,"ax"
+invoke:
+    slice 0x2035796,0x20357bc
+    jmp after_invoke
+.section .reader,"ax"
+    movzx eax,byte ptr [requested]
+    mov [rdx],eax
+    ret
+.section .make_name,"ax"
+    mov qword ptr [rdi],123
+    ret
+.section .multicast,"ax"
+    cmp rdi,offset pawn
+    jne fail
+    cmp rsi,123
+    jne fail
+    inc byte ptr [notified]
+    ret
 .section .resolver,"ax"
     slice 0x20c0b20,0x20c0b6d
 .section .tick,"ax"
@@ -49,7 +74,43 @@ control: .zero 0x1108
 accum: .zero 4
 calls: .zero 4
 valid: .zero 1
+requested: .zero 1
+notified: .zero 1
+.balign 16
+frame: .zero 0x90
+whisper_fn: .zero 0xc8
+yell_fn: .zero 0xc8
 .text
+.macro register object, native, expected
+    mov rdi,offset \object
+    xor edx,edx
+    xor ecx,ecx
+    mov eax,offset \native
+    call rax
+    mov rax,[\object+0xb8]
+    cmp rax,offset \expected
+    jne fail
+    test al,1
+    jnz fail
+    cmp qword ptr [\object+0xc0],0
+    jne fail
+.endm
+.macro request object, owner, state
+    mov r13,offset \object
+    mov r12,offset \owner
+    mov r15,offset frame
+    mov byte ptr [requested],\state
+    mov qword ptr [r15+0x20],1
+    call enter_invoke
+    cmp qword ptr [r15+0x20],2
+    jne fail
+.endm
+enter_invoke:
+    sub rsp,8
+    jmp invoke
+after_invoke:
+    add rsp,8
+    ret
 connected:
     mov al,[valid]
     ret
@@ -89,13 +150,29 @@ _start:
     mov dword ptr [rbx+0x1100],1234
     mov [r14+0x4a8],rbx
     mov qword ptr [r14+0xd58],offset status
-    mov byte ptr [r14+0x1734],0xa5
+    register whisper_fn,character_native,whisper_arg
+    register yell_fn,controller_native,yell_arg
+    mov byte ptr [r14+0x1734],0xa4
+    request whisper_fn,pawn,1
+    request whisper_fn,pawn,1
+    cmp byte ptr [r14+0x1734],0xa5
+    jne fail
+    cmp byte ptr [notified],1
+    jne fail
+    request whisper_fn,pawn,0
+    cmp byte ptr [r14+0x1734],0xa4
+    jne fail
+    cmp byte ptr [notified],2
+    jne fail
+    request whisper_fn,pawn,1
+    cmp byte ptr [notified],3
+    jne fail
     mov dword ptr [r14+0x13f0],2
     call controller_tick
     call character_tick
     check 0,0,0                          # no request, even in old mode 2
     mov dword ptr [r14+0x13f0],0
-    mov byte ptr [rbx+0x105a],1
+    request yell_fn,control,1
     call character_tick
     check 0,0,0                          # waits for controller tick
     inc dword ptr [rbx+0x1100]
@@ -124,11 +201,11 @@ _start:
     call character_tick
     check 1,3,0xc1380000                 # -11.5
     mov byte ptr [rbx+0x850],0
-    mov byte ptr [rbx+0x105a],0
+    request yell_fn,control,0
     call controller_tick
     call character_tick
     check 0,3,0xc1380000                 # released
-    mov byte ptr [rbx+0x105a],1
+    request yell_fn,control,1
     call controller_tick
     call character_tick
     check 1,4,0xc1400000                 # -12, existing start latch still set

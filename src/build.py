@@ -14,7 +14,7 @@ START = 0x1ABE688
 EXPORTS = (
     "character_native", "controller_native", "character_rpc", "controller_rpc",
     "character_map", "controller_map", "voice_lifetime", "character_audit",
-    "controller_tick", "clear_yell",
+    "controller_tick", "clear_yell", "whisper_arg", "yell_arg",
 )
 
 
@@ -37,6 +37,8 @@ def assemble():
             raise ValueError("Unexpected section size or base")
         if not all(START <= symbols[name] < START + len(body) for name in EXPORTS):
             raise ValueError("Export outside the patch section")
+        if any(symbols[name] & 1 for name in ("whisper_arg", "yell_arg")):
+            raise ValueError("Native member functions must have even entry addresses")
 
         # Exercise both parameter readers and character synchronization using synthetic objects.
         (Path(tmp) / "test.S").write_text(fixture(), encoding="ascii")
