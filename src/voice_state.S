@@ -49,44 +49,33 @@ voice_apply:
     jmp voice_done
 voice_yell:
     # Reserved byte between the two GPS flags and CurrentPlayerCharacterLocation.
-    or al,2  # distinguish an explicit false from a client with no request yet
     mov [rbx+0x105a],al
 voice_done:
     add rsp,32
     pop rbx
     ret
 
-# The existing tick already applies the start cost and per-second cost.
-# Supply the player controller state to its predicate. Keep other controllers
-# on the original voice mode test. No change to the amounts or tick rate.
-.global yelling_tick
-yelling_tick:
-    push rax
-    push rcx
-    push rdx
-    mov rax,[r14+0x4a8]
+# Both normal authority paths in AShooterPlayerController::TickActor enter
+# here with RBX = self. The disconnect and non-authority paths bypass this.
+# Linux's FWeakObjectPtr::Get rejects stale serials, unreachable and
+# pending-kill objects. Apply the same dead-character check as the getter.
+.global controller_tick
+controller_tick:
+    lea rdi,[rbx+0x10fc]
+    call 0x20c0b20
     test rax,rax
-    jz prior_mode
-    mov rcx,[rax+0x10]
-    mov edx,48
-walk_parent:
-    test rcx,rcx
-    jz prior_mode
-    cmp rcx,[0x615a430]
-    je player_voice
-    mov rcx,[rcx+0x30]
-    dec edx
-    jnz walk_parent
-prior_mode:
-    cmp dword ptr [r14+0x13f0],2
-    jmp voice_resume
-player_voice:
-    test byte ptr [rax+0x105a],2
-    jz prior_mode
-    cmp byte ptr [rax+0x105a],3
-voice_resume:
-    pop rdx
-    pop rcx
-    pop rax
-    jne 0xf6e8fd
-    jmp 0xf6e86a
+    jz controller_resume
+    test byte ptr [rax+0x8f0],0x20
+    jnz controller_resume
+    mov cl,[rbx+0x105a]
+    mov [rax+0x1735],cl
+controller_resume:
+    jmp 0x1191066
+
+# The no-controller path resets the local yell byte alongside the engine's
+# existing voice flags. Replay the displaced store, then resume at the latch.
+.global clear_yell
+clear_yell:
+    mov byte ptr [r14+0x1735],0
+    mov byte ptr [r14+0x13f4],0
+    jmp 0xf6e6d1

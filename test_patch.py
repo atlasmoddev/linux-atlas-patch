@@ -18,9 +18,9 @@ import atlas_patch as app
 class ReleaseTests(unittest.TestCase):
     def test_recipe(self):
         rows = sorted(app.edits())
-        self.assertEqual(len(rows), 17)
-        self.assertEqual(len(app.SECTION), 1755)
-        self.assertEqual(sum(len(data) for _, data in rows), 1891)
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(len(app.SECTION), 1727)
+        self.assertEqual(sum(len(data) for _, data in rows), 1911)
         prev = app.BASE
         for site, data in rows:
             self.assertGreaterEqual(site, prev)
@@ -137,6 +137,20 @@ class InstallTests(unittest.TestCase):
         shutil.copyfile(os.environ["ATLAS_STOCK"], self.stock)
         self.check_install()
         app.verify(self.stock, app.STOCK)
+
+    @unittest.skipUnless(os.environ.get("ATLAS_STOCK"), "requires the pinned Steam image and binutils")
+    def test_native_voice_ticks(self):
+        shutil.copyfile(os.environ["ATLAS_STOCK"], self.stock)
+        app.run("apply", self.root)
+        app.verify(self.out, app.PATCHED)
+        self.out.rename(self.root / "verified.bin")
+        src = Path(__file__).resolve().parent / "src" / "tick_fixture.S"
+        sections = dict(dispatch=0x1190E91, handlers=app.START, resolver=0x20C0B20,
+                        tick=0xF6E6C9, amount=0x4530CE4, rate=0x4546C48, objects=0x61B9C50)
+        addresses = [f"--section-start=.{key}={value:#x}" for key, value in sections.items()]
+        for cmd in (["as", "--64", "-o", "ticks.o", src],
+                    ["ld", *addresses, "-o", "ticks", "ticks.o"], ["./ticks"]):
+            subprocess.run(cmd, cwd=self.root, check=True, timeout=15)
 
 
 if __name__ == "__main__":

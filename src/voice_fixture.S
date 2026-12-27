@@ -3,22 +3,17 @@
 .section .bss
 .balign 16
 character: .zero 0x1740
-controller: .zero 0x1068
+controller: .zero 0x1108
 frame: .zero 0x88
 arg: .zero 0x40
 leaf: .zero 0x40
-base: .zero 0x40
-pc_base: .zero 8
+pawn: .zero 8
 requested: .zero 1
 sent: .zero 1
 whisper_property: .zero 8
 .text
 .global _start
 _start:
-    mov qword ptr [pc_base],offset base
-    mov qword ptr [controller+16],offset leaf
-    mov qword ptr [leaf+48],offset base
-    mov qword ptr [character+0x4a8],offset controller
     mov r14,offset character
     mov dword ptr [controller+0x1058],0x5a00c33c
     mov dword ptr [character+0x1734],0xa55a55a4
@@ -65,10 +60,17 @@ notify:
     jnz fail
     inc byte ptr [sent]
     ret
-no_cost:
-    xor eax,eax
+get_pawn:
+    cmp rdi,offset controller+0x10fc
+    jne fail
+    mov rax,[pawn]
     ret
-existing_cost:
-    mov eax,1
+tick_resume:
+    cmp rbx,offset controller
+    jne fail
+    ret
+reset_resume:
+    cmp r14,offset character
+    jne fail
     ret
 # HANDLERS

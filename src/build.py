@@ -13,7 +13,8 @@ END = "# END generated section\n"
 START = 0x1ABE688
 EXPORTS = (
     "character_native", "controller_native", "character_rpc", "controller_rpc",
-    "character_map", "controller_map", "voice_lifetime", "character_audit", "yelling_tick",
+    "character_map", "controller_map", "voice_lifetime", "character_audit",
+    "controller_tick", "clear_yell",
 )
 
 
@@ -32,17 +33,17 @@ def assemble():
             parts = line.split()
             if len(parts) == 3:
                 symbols[parts[2]] = int(parts[0], 16)
-        if len(body) != 1755 or symbols["character"] != START:
+        if not 0 < len(body) <= 0x1ABED9A - START or symbols["character"] != START:
             raise ValueError("Unexpected section size or base")
         if not all(START <= symbols[name] < START + len(body) for name in EXPORTS):
             raise ValueError("Export outside the patch section")
 
-        # Exercise both parameter readers and controller fallback using synthetic objects.
+        # Exercise both parameter readers and character synchronization using synthetic objects.
         (Path(tmp) / "test.S").write_text(fixture(), encoding="ascii")
         tool("as", "--64", "-o", "test.o", "test.S")
         tool("ld", "-o", "test", "test.o")
         tool("./test")
-        print("PASS  56 synthetic voice checks")
+        print("PASS  40 synthetic voice checks")
     lines = ['SECTION = bytes.fromhex("""', *textwrap.wrap(body.hex(), 80), '""")', "SYMBOLS = {"]
     lines.extend(f'    "{name}": 0x{symbols[name]:X},' for name in EXPORTS)
     return "\n".join(lines + ["}", ""])

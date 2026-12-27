@@ -55,7 +55,7 @@ mkdir -p "$PATCH_DIR"
 cd "$PATCH_DIR" || exit 1
 curl -fSL https://raw.githubusercontent.com/atlasmoddev/linux-atlas-patch/refs/heads/patch/linux-560.3/atlas_patch.py \
   -o atlas_patch.py &&
-  echo '3547955e6e62d5526e867a25fd6a2ea467bc17bde0b4c661cfd00522de71a8d1  atlas_patch.py' | sha256sum -c -
+  echo '2e7626a2742fc60a0d0ae9480c25f39f9af0b0fbeeb7e1ff39bd878fbfaeae7b  atlas_patch.py' | sha256sum -c -
 ~~~
 
 Continue only if the checksum prints **OK**. If you downloaded the source ZIP, run the next commands in its extracted directory after checking the script with `sha256sum -c atlas_patch.py.sha256`. Review [the script](atlas_patch.py) before running it.
@@ -100,15 +100,14 @@ After a Steam update, repeat `check` before using any patched copy. Steam valida
 |---|---|
 | Version | Reports 560.3 to clients and the server browser. |
 | Replication | Registers `bIsWhispering`, `ServerSetWhispering` and `ServerSetYelling` in the Windows 560.3 order. |
-| Voice | Sends whisper updates when the flag changes. Uses the controller's yell state to determine when to charge stamina. |
+| Voice | Sends whisper updates when the flag changes. On each server update, the player controller copies its yell state to the living character. |
+| Stamina | Reads the character's yell flag from the first tick. The existing code charges 10 stamina when the start cost is due and 2 per second while yelling. Losing the controller clears the flag and resets the start cost. |
 | Shutdown | Lets the game loop finish its current tick after an authenticated RCON `DoExit` request and removes the forced abort from normal shutdown. |
 
 ## Roadmap
 
-Windows 560.3 stores the controller's yell state on the player character. The [Linux patch](src/voice_state.S) reads it directly from the controller during the stamina calculation and falls back to the old voice mode until the first yell request.
-
-- [ ] **Controller update.** Add a yell flag to the player character and copy the controller's state into it during `AShooterPlayerController::TickActor`.
-- [ ] **Character update.** Use the character's flag in `AShooterCharacter::Tick` from the first update and remove the voice-mode fallback for player characters. Keep the existing stamina costs, which already match Windows.
+- [x] Copy the controller's yell state to the character during [`AShooterPlayerController::TickActor`](src/voice_state.S).
+- [x] Use that flag in [`AShooterCharacter::Tick`](atlas_patch.py) and remove the old voice-mode fallback.
 
 ## Verify or rebuild
 
@@ -116,7 +115,7 @@ The supported input came from Steam build `11353410`, content depot `1006031`, m
 
 ~~~text
 d3d730c0f6c5b3ed1b08e39c89360a6b08248cae6b25fc9ad5b6e31470c7e52f  ShooterGameServer
-33f87614b59956692c42b6c5f80d335810a5f512408c8cd4cab7b0ca0fee18ab  ShooterGameServer-560.3
+fd5112e711cdce5990d57f5575dfd0e61ae063c5f6e8e60556eeccd37425f1fb  ShooterGameServer-560.3
 ~~~
 
 Maintainers can reproduce the embedded machine code and symbol addresses from the [assembly](src/registration.S) with GNU binutils on Linux x86-64. From the repository root, run `python3 -B src/build.py` to compare the assembled code with the patcher.
